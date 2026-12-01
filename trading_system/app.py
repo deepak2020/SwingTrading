@@ -465,7 +465,7 @@ PAGE = r"""
   <div class="summary">Sell {{d.sr.sell_signals|length}} · Buy {{d.sr.buy_signals|length}}{% if d.sr.topup_suggestions %} · Top-up {{d.sr.topup_suggestions|length}}{% endif %}
     {% if not d.sr.sell_signals and not d.sr.buy_signals and not d.sr.topup_suggestions %}— nothing to do.{% endif %}
     <br><span class="sub">BUY confirmed at the Friday close of {{d.sr.signal_week}} (stable all week — buy Monday).
-    SELL checked live ({{d.sr.as_of}}).{% if d.sr.topup_suggestions %} TOP-UP: all 6 slots full — idle SIP cash split across winners, weighted by gain.{% endif %}</span></div>
+    SELL checked live ({{d.sr.as_of}}).{% if d.sr.topup_suggestions %} TOP-UP: all 6 slots full — idle SIP cash split equally across all 6 holdings.{% endif %}</span></div>
   {% if d.sr.sell_signals or d.sr.buy_signals or d.sr.topup_suggestions %}
   <div class="actions">
     {% for a in d.sr.sell_signals %}
@@ -479,7 +479,7 @@ PAGE = r"""
     {% endfor %}
     {% for a in d.sr.topup_suggestions %}
     <div class="act"><span class="pill buy">TOP-UP</span>
-      <strong>{{a.name}}</strong> <span class="sub">{{a.ticker}} · up {{a.gain_pct}}% · <strong>~{{ "{:,.0f}".format(a.alloc_sek) }} SEK (~{{a.sugg_shares}} sh)</strong>
+      <strong>{{a.name}}</strong> <span class="sub">{{a.ticker}} · P/L <span class="{{ 'pos' if a.gain_pct>=0 else 'neg' }}">{{ '+' if a.gain_pct>=0 else '' }}{{a.gain_pct}}%</span> · <strong>~{{ "{:,.0f}".format(a.alloc_sek) }} SEK (~{{a.sugg_shares}} sh)</strong>
       · now {{a.now}}</span></div>
     {% endfor %}
   </div>

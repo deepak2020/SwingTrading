@@ -293,27 +293,19 @@ def live_book(ohlc, state,
         s["sugg_shares"] = int(affordable // s["now"]) if s.get("now") else 0
 
     # Top-up suggestions: when every slot is full (no room for a NEW position),
-    # idle cash is better put to work on the holdings already proving themselves
-    # than left sitting out of the market. Only positions currently in profit
-    # qualify, split in proportion to how far ahead each one is (a position up
-    # 15% gets ~3x the top-up of one up 5%); anyone underwater gets nothing.
-    # Backtested: this beat both "leave cash idle" and "top up everyone equally"
-    # -- see the session's topup-comparison work. Skips any split under 500 SEK
-    # to avoid a fee-heavy micro-purchase.
+    # idle cash is better put to work on the holdings already held than left
+    # sitting out of the market. Split EQUALLY across all held positions, so
+    # every slot stays roughly balanced rather than letting winners grow into
+    # a larger share of the book. Backtested: this beat "leave cash idle"
+    # (17.75% vs 18.15% IRR) -- see the session's topup-comparison work.
+    # Skips any split under 500 SEK to avoid a fee-heavy micro-purchase.
     topup_suggestions = []
-    if free_slots == 0 and cash > 0:
-        gains = {r["ticker"]: r["now"] / r["entry"] - 1 for r in rows if r["entry"]}
-        winners = {t: g for t, g in gains.items() if g > 0}
-        wsum = sum(winners.values())
-        if wsum > 0:
-            by_ticker = {r["ticker"]: r for r in rows}
-            for t, g in sorted(winners.items(), key=lambda kv: -kv[1]):
-                alloc = cash * (g / wsum)
-                if alloc < 500:
-                    continue
-                r = by_ticker[t]
+    if free_slots == 0 and cash > 0 and rows:
+        alloc = cash / len(rows)
+        if alloc >= 500:
+            for r in rows:
                 topup_suggestions.append({
-                    "ticker": t, "name": r["name"], "now": r["now"], "gain_pct": round(g * 100, 1),
+                    "ticker": r["ticker"], "name": r["name"], "now": r["now"], "gain_pct": r["pl_pct"],
                     "alloc_sek": round(alloc), "sugg_shares": int(alloc // r["now"]) if r["now"] else 0,
                 })
 
