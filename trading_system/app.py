@@ -462,11 +462,11 @@ PAGE = r"""
         <span class="sub">SEK · {{d.sr.brokerage_min}}/trade</span></div></div>
   </div>
 
-  <div class="summary">Sell {{d.sr.sell_signals|length}} · Buy {{d.sr.buy_signals|length}}
-    {% if not d.sr.sell_signals and not d.sr.buy_signals %}— nothing to do.{% endif %}
+  <div class="summary">Sell {{d.sr.sell_signals|length}} · Buy {{d.sr.buy_signals|length}}{% if d.sr.topup_suggestions %} · Top-up {{d.sr.topup_suggestions|length}}{% endif %}
+    {% if not d.sr.sell_signals and not d.sr.buy_signals and not d.sr.topup_suggestions %}— nothing to do.{% endif %}
     <br><span class="sub">BUY confirmed at the Friday close of {{d.sr.signal_week}} (stable all week — buy Monday).
-    SELL checked live ({{d.sr.as_of}}).</span></div>
-  {% if d.sr.sell_signals or d.sr.buy_signals %}
+    SELL checked live ({{d.sr.as_of}}).{% if d.sr.topup_suggestions %} TOP-UP: all 6 slots full — idle SIP cash split across winners, weighted by gain.{% endif %}</span></div>
+  {% if d.sr.sell_signals or d.sr.buy_signals or d.sr.topup_suggestions %}
   <div class="actions">
     {% for a in d.sr.sell_signals %}
     <div class="act"><span class="pill sell">SELL</span>
@@ -476,6 +476,11 @@ PAGE = r"""
     <div class="act"><span class="pill buy">BUY</span>
       <strong>{{a.name}}</strong> <span class="sub">{{a.ticker}} · <strong>~{{ "{:,.0f}".format(a.alloc_sek) }} SEK (~{{a.sugg_shares}} sh)</strong>
       · now {{a.now}} (<span class="{{ 'neg' if a.stale else '' }}">{{ '+' if a.moved_pct>=0 else '' }}{{a.moved_pct}}% since signal</span>){% if a.stale %} ⚠ ran away{% endif %}</span></div>
+    {% endfor %}
+    {% for a in d.sr.topup_suggestions %}
+    <div class="act"><span class="pill buy">TOP-UP</span>
+      <strong>{{a.name}}</strong> <span class="sub">{{a.ticker}} · up {{a.gain_pct}}% · <strong>~{{ "{:,.0f}".format(a.alloc_sek) }} SEK (~{{a.sugg_shares}} sh)</strong>
+      · now {{a.now}}</span></div>
     {% endfor %}
   </div>
   {% endif %}
@@ -517,6 +522,21 @@ PAGE = r"""
       <button>Add</button>
     </form>
   </div>
+  {% if d.sr.positions %}
+  <div class="editcard">
+    <div class="ename">↑ Top up a holding <span class="sub">blends into the existing position</span></div>
+    <form class="frow" method="post" action="/sr/position/topup">
+      <label>Stock<select name="ticker">
+        {% for p in d.sr.positions %}<option value="{{p.ticker}}">{{p.name}} ({{p.ticker}})</option>{% endfor %}
+      </select></label>
+      <label>Extra shares<input type="number" name="shares" min="1" step="1" inputmode="numeric" required></label>
+      <label>Fill price<input type="number" name="price" min="0" step="0.01" inputmode="decimal" required></label>
+      <button>Top up</button>
+    </form>
+    <p class="hint" style="margin:8px 0 0">Use this to record the suggested top-ups above, or any other add-to-a-winner
+      fill — the new entry price becomes the share-weighted average of what you already held and this fill.</p>
+  </div>
+  {% endif %}
   <div class="editcard">
     <div class="ename">S/R cash <span class="sub">deposit / withdraw</span></div>
     <form class="frow" method="post" action="/sr/cash">
@@ -1410,6 +1430,34 @@ def sr_position_update():
         if request.form.get("since"):
             pos["since"] = request.form["since"]
         pos.pop("sup_entry", None)   # recompute support from history on next load
+        engine.save_state(state, "sr")
+    return redirect("/?edit=1")
+
+
+@app.route("/sr/position/topup", methods=["POST"])
+def sr_position_topup():
+    """Record a top-up fill on an EXISTING holding: blends the new shares into
+    the position (weighted-average entry price) and deducts cash, rather than
+    replacing the position's totals outright the way /sr/position/update does.
+    Used for the "top up winners" suggestions shown when the book is full."""
+    try:
+        tkr = request.form["ticker"]
+        add_shares = int(request.form["shares"])
+        price = float(request.form["price"])
+    except (KeyError, ValueError):
+        return redirect("/?edit=1")
+    state = engine.load_state("sr")
+    pos = state["positions"].get(tkr)
+    if pos and add_shares > 0 and price > 0:
+        cost = add_shares * price
+        fee = max(cost * config.COMMISSION_PCT, config.COMMISSION_MIN)
+        old_shares = pos["shares"]
+        new_shares = old_shares + add_shares
+        pos["entry"] = (pos["entry"] * old_shares + cost + fee) / new_shares
+        pos["shares"] = new_shares
+        pos["peak"] = max(float(pos.get("peak", price)), price)
+        state["cash"] = float(state.get("cash", 0)) - cost - fee
+        state["fees_paid"] = float(state.get("fees_paid", 0.0)) + fee
         engine.save_state(state, "sr")
     return redirect("/?edit=1")
 
