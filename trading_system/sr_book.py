@@ -294,16 +294,19 @@ def live_book(ohlc, state,
 
     # Top-up suggestions: when every slot is full (no room for a NEW position),
     # idle cash is better put to work on the holdings already held than left
-    # sitting out of the market. Split EQUALLY across all held positions, so
-    # every slot stays roughly balanced rather than letting winners grow into
-    # a larger share of the book. Backtested: this beat "leave cash idle"
-    # (17.75% vs 18.15% IRR) -- see the session's topup-comparison work.
-    # Skips any split under 500 SEK to avoid a fee-heavy micro-purchase.
+    # sitting out of the market. Split EQUALLY across held positions that are
+    # NOT currently a SELL (no point adding to a position you're meant to be
+    # exiting), so every slot stays roughly balanced rather than letting
+    # winners grow into a larger share of the book. Backtested: this beat
+    # "leave cash idle" (17.75% vs 18.15% IRR) -- see the session's
+    # topup-comparison work. Skips any split under 500 SEK to avoid a
+    # fee-heavy micro-purchase.
     topup_suggestions = []
-    if free_slots == 0 and cash > 0 and rows:
-        alloc = cash / len(rows)
+    topup_candidates = [r for r in rows if r["action"] != "SELL"]
+    if free_slots == 0 and cash > 0 and topup_candidates:
+        alloc = cash / len(topup_candidates)
         if alloc >= 500:
-            for r in rows:
+            for r in topup_candidates:
                 topup_suggestions.append({
                     "ticker": r["ticker"], "name": r["name"], "now": r["now"], "gain_pct": r["pl_pct"],
                     "alloc_sek": round(alloc), "sugg_shares": int(alloc // r["now"]) if r["now"] else 0,
