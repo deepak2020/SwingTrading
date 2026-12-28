@@ -12,9 +12,11 @@ Strategy (as specified by the user):
     other's, buy back the cheaper (profit-side) leg and sell a new option of the same
     type whose premium is closest to the expensive (loss-side) leg's premium. The new
     strike may move toward, but never past, the other sold strike.
-  * If the sold put and sold call are at the same strike and the imbalance happens
-    again: close everything (buy back both, sell both wings) and wait for the next
-    monthly expiry.
+  * When a roll would put the sold put and the sold call on the same strike: skip that
+    roll, close everything (buy back both sold legs, sell both wings) and immediately
+    open a new condor with the entry logic (OPT_ON_MEET=reenter, default).
+    OPT_ON_MEET=wait keeps the first version: roll into the straddle, close everything on
+    the next imbalance and wait for the next monthly expiry.
   * Wings stay at their entry strikes. Otherwise hold to expiry; settle at intrinsic
     value against the OMXS30 expiration index (OMXS30EXP).
 
@@ -74,6 +76,9 @@ CFG = {
     "open_time": os.environ.get("OPT_OPEN_TIME", "09:30"),
     "close_time": "17:25",     # Nasdaq Stockholm continuous trading ends 17:25
     "poll_seconds": _env("OPT_POLL_SECONDS", 60, int),
+    # what to do when the sold strikes meet: "reenter" = close all and open a new condor at once (user's rule),
+    # "wait" = roll into the straddle, close all on the next imbalance, wait for the next expiry (first version)
+    "on_meet": os.environ.get("OPT_ON_MEET", "reenter"),
 }
 LEG_NAMES = {"sp": "sold put", "sc": "sold call", "lp": "bought put wing", "lc": "bought call wing"}
 
@@ -304,6 +309,19 @@ def settle_expiry(st, md, now):
     close_cycle(st, now, f"expiry, settled at {X:.2f} ({src})", settle=X)
 
 
+def close_all(st, md, now, qp, qc, how):
+    """Buy back both sold legs at the ask, sell both wings at the bid, close the cycle."""
+    L = st["cycle"]["legs"]
+    trade(st, now, "sp", "buy", L["sp"], qp["ask"], "close all")
+    trade(st, now, "sc", "buy", L["sc"], qc["ask"], "close all")
+    for name in ("lp", "lc"):
+        q = md.quote(L[name]["id"])
+        trade(st, now, name, "sell", L[name], q["bid"] if q.get("bid") else 0.0, "close all (wing)")
+    if CFG["on_meet"] == "wait":
+        st["flat_until"] = st["cycle"]["expiry"]
+    close_cycle(st, now, how)
+
+
 def check(st, md, now):
     """The once-a-minute rule check on an open condor."""
     c = st["cycle"]; L = c["legs"]
@@ -326,25 +344,24 @@ def check(st, md, now):
         return                                     # no rolling on expiry day
     if max(mp, mc) <= CFG["ratio"] * min(mp, mc):
         return
-    if L["sp"]["K"] == L["sc"]["K"]:               # straddle + imbalance -> close everything
-        trade(st, now, "sp", "buy", L["sp"], qp["ask"], "R3 close")
-        trade(st, now, "sc", "buy", L["sc"], qc["ask"], "R3 close")
-        for name in ("lp", "lc"):
-            q = md.quote(L[name]["id"])
-            px = q["bid"] if q.get("bid") else 0.0
-            trade(st, now, name, "sell", L[name], px, "R3 close wing")
-        st["flat_until"] = c["expiry"]
-        close_cycle(st, now, "R3: straddle imbalance, closed all")
+    if L["sp"]["K"] == L["sc"]["K"]:               # (only reachable in "wait" mode / old state) straddle + imbalance
+        close_all(st, md, now, qp, qc, "straddle imbalance, closed all")
         return
     chain = md.chain(dt.date.fromisoformat(c["expiry"]))
     if mp < mc:   # put is the profit side -> roll the put up toward the call
-        cheap, qcheap, target = "sp", qp, mc
+        cheap, qcheap, target, other_K = "sp", qp, mc, L["sc"]["K"]
         cand = pick(md, chain, "put", L["sp"]["K"] + 1e-6, L["sc"]["K"], target)
     else:         # call is the profit side -> roll the call down toward the put
-        cheap, qcheap, target = "sc", qc, mp
+        cheap, qcheap, target, other_K = "sc", qc, mp, L["sp"]["K"]
         cand = pick(md, chain, "call", L["sp"]["K"], L["sc"]["K"] - 1e-6, target)
     if not cand:
         log(st, now, f"imbalance {max(mp, mc) / min(mp, mc):.2f}x but no usable replacement quote - retry")
+        return
+    if CFG["on_meet"] == "reenter" and cand[1]["K"] == other_K:
+        # the roll would put both sold legs on the same strike -> exit everything and start a new condor now
+        close_all(st, md, now, qp, qc, f"strikes would meet at {other_K:.0f}, closed all")
+        if now.strftime("%H:%M") >= CFG["open_time"]:
+            open_condor(st, md, now)
         return
     _, o, q, m = cand
     old = dict(L[cheap])

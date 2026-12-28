@@ -70,7 +70,27 @@ def run():
     n0 = len(st["trades"]); now = at(dt.date(2026, 12, 28), "09:32"); md.now = now
     bot.step(st, md, now); assert len(st["trades"]) == n0
 
-    # 3) rally -> put becomes the cheap side -> put rolled UP, never above the call
+    # 3R) DEFAULT rule ("reenter"): rally -> put rolled up; when the next roll would meet the call strike,
+    #     close everything and open a new condor immediately (strikes never become equal)
+    bot.CFG["on_meet"] = "reenter"
+    stR = bot.new_state(); mdR = Fake(3377.0, at(dt.date(2026, 12, 28), "09:31"))
+    bot.step(stR, mdR, at(dt.date(2026, 12, 28), "09:31"))
+    path = [3377 + 12 * i for i in range(1, 40)]
+    for i, S in enumerate(path):
+        now = at(dt.date(2026, 12, 29), f"{10 + i // 60}:{i % 60:02d}"); mdR.now, mdR.S = now, float(S)
+        bot.step(stR, mdR, now)
+        if stR["cycle"]:
+            assert stR["cycle"]["legs"]["sp"]["K"] < stR["cycle"]["legs"]["sc"]["K"], "strikes must never meet"
+        if stR["cycles"]:
+            break
+    assert stR["cycles"] and "strikes would meet" in stR["cycles"][0]["how"], stR["cycles"]
+    assert stR["cycle"] is not None and stR["cycle"]["opened"] == stR["cycles"][0]["closed"], "must re-enter at once"
+    assert stR["cycle"]["expiry"] == "2027-01-15" and stR.get("flat_until") is None
+    print(f"re-enter ok: cycle 1 closed '{stR['cycles'][0]['how']}' after {stR['cycles'][0]['rolls']} rolls, "
+          f"P&L {stR['cycles'][0]['pnl']:+.0f}; new condor opened at once around OMXS30 {mdR.S:.0f}")
+
+    # 3) "wait" mode (first version): rally -> put rolled UP, never above the call
+    bot.CFG["on_meet"] = "wait"
     rolls = 0
     for i, S in enumerate([3410, 3440, 3470, 3500, 3530, 3560, 3600]):
         now = at(dt.date(2026, 12, 29), f"10:{i:02d}"); md.now, md.S = now, float(S)
@@ -87,16 +107,16 @@ def run():
     print(f"rally ok: {rolls} put roll(s); log tail: {st['log'][-2:]}")
     assert rolls >= 1
 
-    # 4) force a straddle with imbalance -> R3 closes everything and waits for the expiry
+    # 4) wait mode: straddle + imbalance closes everything and waits for the expiry
     if st["cycle"] is not None:
         L = st["cycle"]["legs"]; L["sp"].update(K=L["sc"]["K"], id=f"{EXP}|put|{int(L['sc']['K'])}")
         now = at(dt.date(2026, 12, 30), "10:00"); md.now, md.S = now, L["sc"]["K"] + 120
         bot.step(st, md, now)
     assert st["cycle"] is None and st["flat_until"] == "2027-01-15", st["cycles"][-1:]
-    assert st["cycles"][-1]["how"].startswith("R3")
+    assert st["cycles"][-1]["how"].startswith("straddle imbalance")
     now = at(dt.date(2027, 1, 4), "10:00"); md.now = now
     bot.step(st, md, now); assert st["cycle"] is None, "must stay flat until the expiry passes"
-    print(f"R3 ok: cycle P&L {st['cycles'][-1]['pnl']:+.0f} SEK")
+    print(f"wait-mode close ok: cycle P&L {st['cycles'][-1]['pnl']:+.0f} SEK")
 
     # 5) after the expiry a new cycle opens on the next monthly (Feb) expiry
     now = at(dt.date(2027, 1, 18), "09:45"); md.now, md.S = now, 3500.0
@@ -107,6 +127,8 @@ def run():
     bot.CFG["sell_premium"] = 500.0
     bot.step(st4, md4, at(dt.date(2026, 12, 28), "09:40")); assert st4["cycle"] is None and "retry" in st4["log"][-1]
     bot.CFG["sell_premium"] = 10.0
+
+    bot.CFG["on_meet"] = "reenter"
 
     # 6) settlement at intrinsic, P&L = cash + payoff
     st2 = bot.new_state()

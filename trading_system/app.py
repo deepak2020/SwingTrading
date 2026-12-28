@@ -1221,8 +1221,10 @@ OPTIONS_PAGE = BACKTEST_PAGE.split("<body>")[0].replace(
 
   <div class="foot">Rules: monthly OMXS30 options, nearest expiry ≥ {{c.min_days}} days away; entry from {{c.open_time}};
     every {{c.poll_seconds}} s, if one sold leg's mid is more than {{c.ratio}}× the other's, buy back the cheaper leg and sell
-    a new one of the same type priced closest to the expensive leg (never past the other sold strike); if the sold strikes
-    are equal and it happens again, close everything until the next expiry. Wings stay fixed. No rolling on expiry day;
+    a new one of the same type priced closest to the expensive leg (never past the other sold strike);
+    {% if c.on_meet == 'wait' %}if the sold strikes are equal and it happens again, close everything until the next expiry.
+    {% else %}if a roll would put both sold legs on the same strike, close everything and open a new condor at once.{% endif %}
+    Wings stay fixed. No rolling on expiry day;
     settlement against OMXS30EXP. Fee per contract: {{c.fee_per_contract}} SEK × {{c.contracts}} contract(s).</div>
 </div>
 </body></html>
