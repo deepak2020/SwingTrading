@@ -37,11 +37,12 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "")
 #   "momentum" -> the live top-N momentum book (id 1 / state.json)
 #   "sr"       -> the trailing support/resistance book (id 2 / sr_state.json)
 #   "nifty"    -> the Nifty 50 S/R book, INR (id 3 / nifty_state.json)
-_BOOK_ID = {"momentum": 1, "sr": 2, "nifty": 3}
+#   "omx_options" -> the OMXS30 option paper bot (id 4 / omx_options_state.json)
+_BOOK_ID = {"momentum": 1, "sr": 2, "nifty": 3, "omx_options": 4}
 _BOOK_FILE = {"momentum": config.STATE_FILE, "sr": config.SR_STATE_FILE,
-              "nifty": config.NIFTY_STATE_FILE}
+              "nifty": config.NIFTY_STATE_FILE, "omx_options": config.OMX_OPT_STATE_FILE}
 _BOOK_CAPITAL = {"momentum": lambda: config.CAPITAL, "sr": lambda: config.CAPITAL,
-                 "nifty": lambda: config.NIFTY_CAPITAL}
+                 "nifty": lambda: config.NIFTY_CAPITAL, "omx_options": lambda: 0.0}
 
 
 def _DEFAULT_STATE(book="momentum"):

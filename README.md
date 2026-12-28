@@ -242,6 +242,27 @@ including today's low 15% vol), and it tests the rule, not skilled discretion.
 Mechanical management (take profit at 50%, exit 21 DTE) was the risk-adjusted
 sweet spot: ~88% of static's profit with materially smaller tails.
 
+## OMXS30 option paper bot ([`trading_system/omx_option_bot.py`](trading_system/omx_option_bot.py))
+
+A **paper-trading** bot (it never places real orders) for an OMXS30 monthly iron condor with
+premium-balance rolling:
+
+* **Entry:** sell a put and a call priced near 10 points, buy a put and a call further out priced near
+  2 points (1 contract = 100 SEK per point), on the nearest monthly expiry at least 14 days away.
+* **Every minute (09:00–17:25):** if one sold leg's premium is more than 2× the other's, buy back the
+  cheaper (profit-side) leg and sell a new one of the same type priced closest to the expensive leg,
+  never past the other sold strike. If the sold strikes meet and it happens again, close everything
+  until the next expiry. Wings stay fixed; settlement against OMXS30EXP.
+* **Prices:** Avanza's public website feed (unofficial, ~15 min delayed); fills are simulated at
+  bid (sells) / ask (buys), so the wide OMXS30 option spreads are counted.
+* **Where:** a Render background worker (`omx-option-paper-bot` in `render.yaml`, paid Starter plan).
+  Give it the **same `DATABASE_URL`** as the dashboard; the dashboard's **🧾 Options** tab (`/options`)
+  shows the open legs, P&L, max loss, every trade and the bot log.
+* Settings via env vars: `OPT_SELL_PREMIUM`, `OPT_WING_PREMIUM`, `OPT_RATIO`, `OPT_CONTRACTS`,
+  `OPT_FEE_PER_CONTRACT`, `OPT_MIN_DAYS`, `OPT_OPEN_TIME`.
+* Local: `python trading_system/omx_option_bot.py --once` (one check), `--status` (show state);
+  offline tests: `python trading_system/test_omx_option_bot.py`.
+
 ## Finding a profitable configuration at 100,000 SEK
 
 [`experiments/strategy_search.py`](experiments/strategy_search.py) sweeps 162

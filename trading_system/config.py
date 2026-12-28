@@ -71,6 +71,7 @@ os.makedirs(DATA_DIR, exist_ok=True)
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
 SR_STATE_FILE = os.path.join(DATA_DIR, "sr_state.json")       # trailing-S/R paper book
 NIFTY_STATE_FILE = os.path.join(DATA_DIR, "nifty_state.json")  # Nifty 50 S/R paper book
+OMX_OPT_STATE_FILE = os.path.join(DATA_DIR, "omx_options_state.json")  # OMXS30 option paper bot
 LOG_FILE = os.path.join(DATA_DIR, "trades.log")
 
 # ---- Nordnet API (fill via environment; never hard-code secrets) ----

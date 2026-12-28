@@ -34,3 +34,30 @@ services:
     #   name: data
     #   mountPath: /var/data
     #   sizeGB: 1
+
+  # --- OMXS30 option PAPER bot (background worker, runs every minute in market hours) ---
+  # Paper only: reads Avanza's public ~15-min-delayed quotes and simulates fills.
+  # Workers have no free plan on Render (Starter is the smallest paid plan).
+  # Set DATABASE_URL to the SAME Postgres URL as the dashboard, otherwise the
+  # dashboard's /options tab cannot see the bot's trades.
+  - type: worker
+    name: omx-option-paper-bot
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r trading_system/requirements.txt
+    startCommand: python trading_system/omx_option_bot.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      - key: DATABASE_URL
+        sync: false          # same value as the dashboard's DATABASE_URL
+      - key: OPT_SELL_PREMIUM
+        value: "10"
+      - key: OPT_WING_PREMIUM
+        value: "2"
+      - key: OPT_RATIO
+        value: "2"
+      - key: OPT_CONTRACTS
+        value: "1"
+      - key: OPT_FEE_PER_CONTRACT
+        sync: false          # your broker's fee per option contract in SEK (0 if unset)

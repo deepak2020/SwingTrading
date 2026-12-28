@@ -4,3 +4,4 @@ numpy
 flask>=3.0
 gunicorn>=21
 psycopg2-binary>=2.9
+tzdata
