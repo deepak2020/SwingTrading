@@ -1162,7 +1162,7 @@ OPTIONS_PAGE = BACKTEST_PAGE.split("<body>")[0].replace(
     "<title>Backtest — S/R + SIP</title>", "<title>OMXS30 options — paper bot</title>") + r"""<body><div class="wrap">
   <header>
     <h1>OMXS30 options — paper bot</h1>
-    <span class="sub">Iron condor · sell ~{{c.sell_premium}} / buy ~{{c.wing_premium}} · roll the profit leg at {{c.ratio}}× imbalance</span>
+    <span class="sub">One iron condor per monthly contract · sell ~{{c.sell_premium}} / buy ~{{c.wing_premium}} · roll the profit leg at {{c.ratio}}× imbalance</span>
     <a class="back" href="/">← Dashboard</a>
   </header>
 
@@ -1173,59 +1173,60 @@ OPTIONS_PAGE = BACKTEST_PAGE.split("<body>")[0].replace(
 
   <div class="cards">
     <div class="card"><div class="label">Status</div><div class="val" style="font-size:17px">{{o.status}}</div>
-      <div class="sub">last check {{o.last.time if o.last else '—'}}</div></div>
-    <div class="card"><div class="label">Open cycle P&amp;L <span class="sub">if closed now</span></div>
-      {% if o.last and o.last.liq_pnl is not none and o.cycle %}<div class="val {{ 'pos' if o.last.liq_pnl>=0 else 'neg' }}">{{ "{:+,.0f}".format(o.last.liq_pnl) }}</div>
-      <div class="sub">at mid {{ "{:+,.0f}".format(o.last.mid_pnl) if o.last.mid_pnl is not none else '—' }}</div>{% else %}<div class="val">—</div>{% endif %}</div>
+      <div class="sub">next entry: {{o.next_entry or '—'}}</div></div>
+    <div class="card"><div class="label">Open P&amp;L <span class="sub">if closed now</span></div>
+      {% if o.open_liq is not none %}<div class="val {{ 'pos' if o.open_liq>=0 else 'neg' }}">{{ "{:+,.0f}".format(o.open_liq) }}</div>
+      {% else %}<div class="val">—</div>{% endif %}<div class="sub">{{o.positions|length}} open position(s)</div></div>
     <div class="card"><div class="label">Max loss at expiry</div>
-      <div class="val">{{ "{:,.0f}".format(-o.max_loss) if o.cycle else '—' }}</div><div class="sub">≈ margin to budget, SEK</div></div>
+      <div class="val">{{ "{:,.0f}".format(o.max_loss) if o.positions else '—' }}</div><div class="sub">≈ margin to budget, SEK</div></div>
     <div class="card"><div class="label">Realized total</div>
       <div class="val {{ 'pos' if o.realized>=0 else 'neg' }}">{{ "{:+,.0f}".format(o.realized) }}</div>
-      <div class="sub">{{o.cycles|length}} closed cycle(s)</div></div>
+      <div class="sub">{{o.n_closed}} closed trade(s)</div></div>
   </div>
 
-  {% if o.cycle %}
-  <h2>Open position <span class="sub">expiry {{o.cycle.expiry}} · opened {{o.cycle.opened}} at OMXS30 {{ "{:,.1f}".format(o.cycle.S_open) }} · {{o.cycle.rolls}} roll(s) · cycle cash {{ "{:+,.0f}".format(o.cycle.cash) }} SEK</span></h2>
+  {% for p in o.positions %}
+  <h2>Open · {{p.expiry}} contract <span class="sub">opened {{p.opened}} at OMXS30 {{ "{:,.1f}".format(p.S_open) }} · {{p.rolls}} roll(s) ·
+    cash {{ "{:+,.0f}".format(p.cash) }} SEK{% if p.liq is not none %} · if closed now {{ "{:+,.0f}".format(p.liq) }}{% endif %} · max loss {{ "{:,.0f}".format(p.max_loss) }}</span></h2>
   <div class="tablescroll"><table>
     <thead><tr><th>Leg</th><th>Type</th><th>Strike</th><th>Position</th><th>Entry price</th><th>Last bid / ask</th></tr></thead><tbody>
-    {% for name, leg in o.legs %}
+    {% for leg in p.legs %}
     <tr><td>{{leg.label}}</td><td>{{leg.kind}}</td><td>{{ "{:,.0f}".format(leg.K) }}</td><td>{{leg.pos}}</td>
       <td>{{leg.entry}}</td><td>{{leg.quote}}</td></tr>
     {% endfor %}
     </tbody></table></div>
-  <div class="sub" style="margin-top:6px">OMXS30 {{ "{:,.1f}".format(o.last.S) if o.last and o.last.S else '—' }} ·
-    sold-leg premium ratio {{ "{:.2f}×".format(o.last.ratio) if o.last and o.last.ratio else '—' }} (rolls above {{c.ratio}}×)</div>
-  {% endif %}
+  <div class="sub" style="margin-top:6px">last check {{p.last.time if p.last else '—'}} · OMXS30 {{ "{:,.1f}".format(p.last.S) if p.last and p.last.S else '—' }} ·
+    sold-leg premium ratio {{ "{:.2f}×".format(p.last.ratio) if p.last and p.last.ratio else '—' }} (rolls above {{c.ratio}}×)</div>
+  {% endfor %}
 
-  <h2>Closed cycles</h2>
+  <h2>Finished trades <span class="sub">one per monthly contract</span></h2>
   <div class="tablescroll"><table>
-    <thead><tr><th>Expiry</th><th>Opened</th><th>Closed</th><th>Rolls</th><th>How</th><th>P&amp;L SEK</th></tr></thead><tbody>
+    <thead><tr><th>Contract</th><th>Opened</th><th>Closed</th><th>Rolls</th><th>How</th><th>P&amp;L SEK</th></tr></thead><tbody>
     {% for y in o.cycles %}
-    <tr><td>{{y.expiry}}</td><td>{{y.opened}}</td><td>{{y.closed}}</td><td>{{y.rolls}}</td><td style="text-align:left">{{y.how}}</td>
+    <tr><td>{{y.expiry}}</td><td>{{y.opened or '—'}}</td><td>{{y.closed or '—'}}</td><td>{{y.rolls}}</td><td style="text-align:left">{{y.how}}</td>
       <td class="{{ 'pos' if y.pnl>=0 else 'neg' }}">{{ "{:+,.0f}".format(y.pnl) }}</td></tr>
     {% else %}<tr><td colspan="6" class="sub">none yet</td></tr>{% endfor %}
     </tbody></table></div>
 
   <h2>Trades <span class="sub">newest first · 1 contract = 100 SEK per point</span></h2>
   <div class="scrollbox"><table>
-    <thead><tr><th>Time</th><th>Action</th><th>Leg</th><th>Strike</th><th>Price</th><th>Cash SEK</th><th>Note</th></tr></thead><tbody>
+    <thead><tr><th>Time</th><th>Contract</th><th>Action</th><th>Leg</th><th>Strike</th><th>Price</th><th>Cash SEK</th><th>Note</th></tr></thead><tbody>
     {% for t in o.trades %}
-    <tr><td>{{t.time}}</td><td><span class="pill {{ 'sell' if t.action=='sell' else 'buy' }}">{{t.action}}</span></td>
+    <tr><td>{{t.time}}</td><td>{{t.expiry}}</td><td><span class="pill {{ 'sell' if t.action=='sell' else 'buy' }}">{{t.action}}</span></td>
       <td>{{t.kind}}</td><td>{{ "{:,.0f}".format(t.strike) }}</td><td>{{t.price}}</td>
       <td class="{{ 'pos' if t.cash>=0 else 'neg' }}">{{ "{:+,.0f}".format(t.cash) }}</td><td style="text-align:left">{{t.note}}</td></tr>
-    {% else %}<tr><td colspan="7" class="sub">no trades yet</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="8" class="sub">no trades yet</td></tr>{% endfor %}
     </tbody></table></div>
 
   <h2>Bot log <span class="sub">latest 40</span></h2>
   <div class="scrollbox" style="max-height:300px"><pre style="margin:0;padding:10px 14px;font-size:12px;white-space:pre-wrap">{{ o.log|join('\n') }}</pre></div>
 
-  <div class="foot">Rules: monthly OMXS30 options, nearest expiry ≥ {{c.min_days}} days away; entry from {{c.open_time}};
-    every {{c.poll_seconds}} s, if one sold leg's mid is more than {{c.ratio}}× the other's, buy back the cheaper leg and sell
-    a new one of the same type priced closest to the expensive leg (never past the other sold strike);
-    {% if c.on_meet == 'wait' %}if the sold strikes are equal and it happens again, close everything until the next expiry.
-    {% else %}if a roll would put both sold legs on the same strike, close everything and open a new condor at once.{% endif %}
-    Wings stay fixed. No rolling on expiry day;
-    settlement against OMXS30EXP. Fee per contract: {{c.fee_per_contract}} SEK × {{c.contracts}} contract(s).</div>
+  <div class="foot">Rules: one trade per monthly OMXS30 contract, opened one month before its expiry (from {{c.open_time}};
+    next trading day if that is a holiday; up to {{c.late_days}} days late if the bot was down, otherwise skipped).
+    Every {{c.poll_seconds}} s: if one sold leg's mid is more than {{c.ratio}}× the other's, buy back the cheaper leg and sell
+    a new one of the same type priced closest to the expensive leg (never past the other sold strike). If a roll would put
+    both sold legs on the same strike, close everything — that contract's trade is over (no re-entry).
+    Wings stay fixed. No rolling on expiry day; settlement against OMXS30EXP.
+    Fee per contract: {{c.fee_per_contract}} SEK × {{c.contracts}} contract(s).</div>
 </div>
 </body></html>
 """
@@ -1234,30 +1235,44 @@ OPTIONS_PAGE = BACKTEST_PAGE.split("<body>")[0].replace(
 def _options_view():
     import datetime as _dt
     import omx_option_bot as ob
-    st = engine.load_state(ob.BOOK)
-    if st.get("version") != 1:
-        st = ob.new_state()
-    cyc, last = st.get("cycle"), st.get("last_check")
+    st = ob.migrate(engine.load_state(ob.BOOK))
     labels = {"sp": "Sold put", "sc": "Sold call", "lp": "Bought put (wing)", "lc": "Bought call (wing)"}
-    legs = []
-    if cyc:
+    n = ob.CFG["contracts"]
+    positions, open_liq, worst = [], 0.0, 0.0
+    for e in sorted(st["positions"]):
+        p = st["positions"][e]; last = p.get("last_check") or {}
+        legs = []
         for name in ("lp", "sp", "sc", "lc"):
-            leg = cyc["legs"][name]
-            q = (last or {}).get(name) if name in ("sp", "sc") else None
-            legs.append((name, {"label": labels[name], "kind": leg["kind"], "K": leg["K"], "entry": leg["entry"],
-                                "pos": f"-{ob.CFG['contracts']}" if name in ("sp", "sc") else f"+{ob.CFG['contracts']}",
-                                "quote": f"{q.get('bid')} / {q.get('ask')}" if q else "—"}))
+            leg = p["legs"][name]; q = last.get(name) if name in ("sp", "sc") else None
+            legs.append({"label": labels[name], "kind": leg["kind"], "K": leg["K"], "entry": leg["entry"],
+                         "pos": f"-{n}" if name in ("sp", "sc") else f"+{n}",
+                         "quote": f"{q.get('bid')} / {q.get('ask')}" if q else "—"})
+        liq = last.get("liq_pnl")
+        open_liq = None if (open_liq is None or liq is None) else open_liq + liq
+        ml = -ob.max_loss(p); worst += ml
+        positions.append({"expiry": e, "opened": p["opened"], "S_open": p["S_open"], "rolls": p["rolls"], "cash": p["cash"],
+                          "legs": legs, "last": last or None, "liq": liq, "max_loss": ml})
     hb = st.get("heartbeat")
     stale = True
     if hb:
         age = _dt.datetime.now(ob.TZ).replace(tzinfo=None) - _dt.datetime.fromisoformat(hb)
         stale = age > _dt.timedelta(minutes=15)
-    status = (f"Open · {cyc['expiry']}" if cyc else
-              f"Flat until {st['flat_until']} expiry" if st.get("flat_until") else "Flat · waiting to enter")
-    return {"cycle": cyc, "legs": legs, "last": last, "status": status, "realized": st.get("realized", 0.0),
-            "cycles": list(reversed(st.get("cycles", []))), "trades": list(reversed(st.get("trades", [])))[:300],
-            "log": list(reversed(st.get("log", [])))[:40], "heartbeat": hb, "stale": stale,
-            "max_loss": ob.max_loss(cyc) if cyc else 0.0}, st.get("cfg") or dict(ob.CFG)
+    # next entry date: first monthly 3rd-Friday-style expiry not yet traded, one month ahead
+    today = _dt.datetime.now(ob.TZ).date()
+    nxt = None
+    for k in range(0, 4):
+        y, m = (today.year + (today.month - 1 + k) // 12, (today.month - 1 + k) % 12 + 1)
+        fri = [_dt.date(y, m, d) for d in range(15, 22) if _dt.date(y, m, d).weekday() == 4][0]
+        if fri.isoformat() not in st["done"] and ob.entry_date(fri) >= today - _dt.timedelta(days=ob.CFG["late_days"]) and fri > today:
+            nxt = f"{ob.entry_date(fri)} (contract {fri})"
+            break
+    status = f"Open · {', '.join(sorted(st['positions']))}" if st["positions"] else "Flat · waiting for next entry date"
+    closed = [c for c in st.get("cycles", [])]
+    return {"positions": positions, "status": status, "next_entry": nxt, "realized": st.get("realized", 0.0),
+            "open_liq": open_liq if positions else None, "max_loss": worst,
+            "n_closed": sum(1 for c in closed if c.get("opened")),
+            "cycles": list(reversed(closed)), "trades": list(reversed(st.get("trades", [])))[:300],
+            "log": list(reversed(st.get("log", [])))[:40], "heartbeat": hb, "stale": stale}, st.get("cfg") or dict(ob.CFG)
 
 
 @app.route("/options")
