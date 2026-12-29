@@ -425,6 +425,7 @@ PAGE = r"""
     <span class="sub">Trailing S/R · buy the dip, {{d.sr.trail_pct if d.sr else 20}}% trailing stop · week ending {{d.as_of}}</span>
     <span class="refresh">
       <a class="btn ghost" href="/nifty">🇮🇳 Nifty</a>
+      <a class="btn ghost" href="/dip">📉 Dip</a>
       <a class="btn ghost" href="/options">🧾 Options</a>
       <a class="btn ghost" href="/backtest">📊 Backtest</a>
       {% if edit %}<a class="btn" href="/">✓ Done</a>
@@ -1279,6 +1280,97 @@ def _options_view():
 def options_page():
     o, c = _options_view()
     return render_template_string(OPTIONS_PAGE, o=o, c=c)
+
+# ---- Weekly dip-reversal paper book (deterministic replay over the cached OHLC) ----
+
+DIP_PAGE = BACKTEST_PAGE.split("<body>")[0].replace(
+    "<title>Backtest — S/R + SIP</title>", "<title>Dip reversal — paper book</title>") + r"""<body><div class="wrap">
+  <header>
+    <h1>Dip reversal — paper book</h1>
+    <span class="sub">29 OMXS30 stocks · buy after a ≥{{p.threshold_pct}}% weekly fall · {{p.max_pos}} × {{ "{:,.0f}".format(p.per) }} SEK · data to {{d.as_of}}</span>
+    <a class="back" href="/">← Dashboard</a>
+  </header>
+  <div class="warn">📝 <strong>Paper trading only.</strong> Started {{d.start}}. Prices are dividend-adjusted daily
+    closes/opens; the latest bar can be today's live price, so check orders again after the 17:30 close.
+    {% if not ok %}<br>⚠ Price data unavailable right now — try ↻ on the dashboard.{% endif %}</div>
+
+  <h2>Orders for the next open · {{d.next_open}}</h2>
+  <div class="tablescroll"><table>
+    <thead><tr><th>Action</th><th>Stock</th><th>Why</th><th>Last price</th><th>≈ shares</th></tr></thead><tbody>
+    {% for o in d.sell_orders %}<tr><td><span class="pill sell">SELL</span></td><td>{{o.name}}</td><td style="text-align:left">{{o.reason}}</td><td></td><td>all</td></tr>{% endfor %}
+    {% for o in d.buy_orders %}<tr><td><span class="pill buy">BUY</span></td><td>{{o.name}}</td><td style="text-align:left">weekly fall {{o.drop_pct}}%</td><td>{{o.last}}</td><td>{{o.approx_shares}}</td></tr>{% endfor %}
+    {% if not d.sell_orders and not d.buy_orders %}<tr><td colspan="5" class="sub">No orders — nothing to do at the next open.</td></tr>{% endif %}
+    </tbody></table></div>
+  <div class="sub" style="margin-top:6px">Last weekly check {{d.last_signal.date or '—'}}:
+    {% if d.last_signal.drops %}{% for t, v in d.last_signal.drops.items() %}{{names.get(t, t)}} {{ "{:+.1f}".format(v * 100) }}%{% if not loop.last %}, {% endif %}{% endfor %}{% else %}no stock fell ≥{{p.threshold_pct}}%{% endif %}</div>
+
+  <div class="cards">
+    <div class="card"><div class="label">Open positions</div><div class="val">{{d.open|length}} / {{p.max_pos}}</div>
+      <div class="sub">{{ "{:,.0f}".format(d.capital_in_use) }} SEK invested</div></div>
+    <div class="card"><div class="label">Open P&amp;L</div>
+      <div class="val {{ 'pos' if d.unrealized>=0 else 'neg' }}">{{ "{:+,.0f}".format(d.unrealized) }}</div></div>
+    <div class="card"><div class="label">Realized since start</div>
+      <div class="val {{ 'pos' if d.realized>=0 else 'neg' }}">{{ "{:+,.0f}".format(d.realized) }}</div><div class="sub">{{d.trades|length}} closed trade(s)</div></div>
+    <div class="card"><div class="label">{{ytd_year}} replay (reference)</div>
+      <div class="val {{ 'pos' if ytd.realized>=0 else 'neg' }}">{{ "{:+,.0f}".format(ytd.realized + ytd.unrealized) }}</div><div class="sub">{{ytd.trades|length}} trades since 1 Jan</div></div>
+  </div>
+
+  <h2>Open positions</h2>
+  <div class="tablescroll"><table>
+    <thead><tr><th>Stock</th><th>Bought</th><th>Buy price</th><th>Last</th><th>Return</th><th>P&amp;L</th><th>10-day avg (target)</th><th>Stop</th><th>Days</th><th>Next open</th></tr></thead><tbody>
+    {% for o in d.open %}<tr><td>{{o.name}}</td><td>{{o.bought}}</td><td>{{o.buy_px}}</td><td>{{o.last}}</td>
+      <td class="{{ 'pos' if o.ret_pct>=0 else 'neg' }}">{{ "{:+.1f}".format(o.ret_pct) }}%</td><td class="{{ 'pos' if o.pnl>=0 else 'neg' }}">{{ "{:+,.0f}".format(o.pnl) }}</td>
+      <td>{{o.sma10}}</td><td>{{o.stop_px}}</td><td>{{o.days}} / {{p.max_hold}}</td><td>{{ 'SELL' if o.sell_next_open else 'hold' }}</td></tr>
+    {% else %}<tr><td colspan="10" class="sub">No open positions.</td></tr>{% endfor %}
+    </tbody></table></div>
+
+  <h2>Closed trades <span class="sub">since {{d.start}}</span></h2>
+  <div class="scrollbox"><table>
+    <thead><tr><th>Stock</th><th>Bought</th><th>Sold</th><th>Days</th><th>Buy</th><th>Sell</th><th>Return</th><th>P&amp;L</th><th>Exit</th></tr></thead><tbody>
+    {% for t in d.trades|reverse %}<tr><td>{{t.name}}</td><td>{{t.bought}}</td><td>{{t.sold}}</td><td>{{t.days}}</td><td>{{t.buy_px}}</td><td>{{t.sell_px}}</td>
+      <td class="{{ 'pos' if t.ret_pct>=0 else 'neg' }}">{{ "{:+.1f}".format(t.ret_pct) }}%</td><td class="{{ 'pos' if t.pnl>=0 else 'neg' }}">{{ "{:+,.0f}".format(t.pnl) }}</td><td style="text-align:left">{{t.reason}}</td></tr>
+    {% else %}<tr><td colspan="9" class="sub">No closed trades yet.</td></tr>{% endfor %}
+    </tbody></table></div>
+
+  <h2>{{ytd_year}} replay by month <span class="sub">same rules from 1 Jan, for reference</span></h2>
+  <div class="tablescroll"><table>
+    <thead><tr><th>Month</th><th>Trades</th><th>Won</th><th>P&amp;L SEK</th></tr></thead><tbody>
+    {% for m in ytd_months %}<tr><td>{{m.month}}</td><td>{{m.trades}}</td><td>{{m.won}}</td><td class="{{ 'pos' if m.pnl>=0 else 'neg' }}">{{ "{:+,.0f}".format(m.pnl) }}</td></tr>
+    {% else %}<tr><td colspan="4" class="sub">—</td></tr>{% endfor %}
+    </tbody></table></div>
+
+  <div class="foot">Rules: on the week's last trading day, buy (next open) any OMXS30 stock whose close is ≥{{p.threshold_pct}}% below
+    the previous week's close, {{ "{:,.0f}".format(p.per) }} SEK each, at most {{p.max_pos}} at a time (biggest drops first).
+    Sell at the next open after a close above the 10-day average, a close {{p.stop_pct}}% below the buy price, or {{p.max_hold}} trading days.
+    Costs: {{p.fee_pct}}% brokerage (min {{p.fee_min}} kr) + 0.05% half-spread per order. Backtest 2009-2026: about +9,900 SEK/yr on 100,000,
+    worst drop about −16,500 (today's OMXS30 members only, so somewhat optimistic).</div>
+</div>
+</body></html>
+"""
+
+
+def _dip_view():
+    import datetime as _dt
+    import dip_book
+    ohlc = _CACHE.get("ohlc")
+    empty = {"start": dip_book.START, "as_of": "—", "next_open": "—", "trades": [], "open": [], "sell_orders": [], "buy_orders": [],
+             "last_signal": {"date": None, "drops": {}}, "realized": 0.0, "unrealized": 0.0, "capital_in_use": 0}
+    params = {"threshold_pct": round(dip_book.DIP_THRESHOLD * 100, 1), "stop_pct": round(dip_book.STOP_LOSS * 100, 1),
+              "max_pos": dip_book.MAX_POSITIONS, "per": dip_book.POSITION_SEK, "max_hold": dip_book.MAX_HOLD_DAYS,
+              "fee_pct": round(dip_book.FEE_PCT * 100, 3), "fee_min": dip_book.FEE_MIN}
+    year = _dt.date.today().year
+    if not ohlc:
+        return dict(d=empty, ytd=empty, ytd_months=[], ytd_year=year, p=params, ok=False, names=strategy.NAMES)
+    close, opn = ohlc["close"], ohlc["open"]
+    d = dip_book.simulate(close, opn, start=dip_book.START, names=strategy.NAMES)
+    ytd = dip_book.simulate(close, opn, start=f"{year}-01-01", names=strategy.NAMES)
+    return dict(d=d, ytd=ytd, ytd_months=dip_book.monthly(ytd["trades"]), ytd_year=year, p=params, ok=True, names=strategy.NAMES)
+
+
+@app.route("/dip")
+def dip_page():
+    get_prices(force=request.args.get("refresh") == "1")
+    return render_template_string(DIP_PAGE, **_dip_view())
 
 
 @app.route("/nifty")

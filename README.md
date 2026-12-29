@@ -242,6 +242,24 @@ including today's low 15% vol), and it tests the rule, not skilled discretion.
 Mechanical management (take profit at 50%, exit 21 DTE) was the risk-adjusted
 sweet spot: ~88% of static's profit with materially smaller tails.
 
+## Weekly dip-reversal paper book ([`trading_system/dip_book.py`](trading_system/dip_book.py))
+
+Dashboard tab **📉 Dip** (`/dip`). A paper book (no real orders) for the 29 OMXS30 stocks:
+
+* **Buy:** on the week's last trading day, any stock whose close is **≥7% below the previous week's close**;
+  bought at the next open, **20,000 SEK each, at most 5 at a time** (biggest drops first).
+* **Sell** at the next open after a close **above the 10-day average** (target), a close **7% below the buy
+  price** (stop), or **10 trading days** (time limit).
+* Costs: 0.09% brokerage (min 1 kr, Nordea online) + 0.05% half-spread per order.
+* The book is a deterministic replay over the dashboard's cached dividend-adjusted daily prices from
+  `DIP_START` (default 2026-12-28), so it needs no database or worker. The page shows the orders for the next
+  open, open positions with their target/stop, closed trades and a same-year replay for reference.
+  Stockholm exchange holidays are handled (e.g. the Christmas week ends on 23 Dec).
+* Settings via env vars: `DIP_START`, `DIP_THRESHOLD`, `DIP_STOP_LOSS`, `DIP_MAX_POSITIONS`, `DIP_POSITION_SEK`,
+  `DIP_MAX_HOLD_DAYS`, `DIP_FEE_PCT`, `DIP_FEE_MIN`. Tests: `python trading_system/test_dip_book.py`.
+* Backtest Dec 2008 - Nov 2026 (today's OMXS30 members, so somewhat optimistic): about +9,900 SEK/yr on
+  100,000, 69% of trades won, worst drop about -16,500.
+
 ## OMXS30 option paper bot ([`trading_system/omx_option_bot.py`](trading_system/omx_option_bot.py))
 
 A **paper-trading** bot (it never places real orders) for an OMXS30 monthly iron condor with
