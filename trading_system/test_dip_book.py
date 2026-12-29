@@ -79,6 +79,17 @@ def run():
     assert r3["next_open"] == dt.date(2026, 12, 21) and [b["name"] for b in r3["buy_orders"]] == ["Alpha"], r3["buy_orders"]
     assert r3["buy_orders"][0]["approx_shares"] == int(20000 // 91)
     print("orders ok:", r3["buy_orders"], "for", r3["next_open"])
+    # watchlist: mid-week (Tue 15 Dec) -> this week, base = Fri 11 Dec close; after Wed 23 Dec -> next week
+    idx3 = trading_days(dt.date(2026, 11, 2), dt.date(2026, 12, 15))
+    pa = np.full(len(idx3), 100.0); pa[-2:] = [97.0, 92.0]           # Mon 14 Dec 97, Tue 15 Dec 92 -> -8% week-to-date
+    c3 = pd.DataFrame({"A": pa, "B": np.full(len(idx3), 50.0)}, index=idx3)
+    w3 = D.watchlist(c3, names={"A": "Alpha"})
+    assert w3["mode"] == "this week" and w3["base_date"] == dt.date(2026, 12, 11) and w3["decision_day"] == dt.date(2026, 12, 18)
+    assert w3["rows"][0]["name"] == "Alpha" and w3["rows"][0]["status"].startswith("SIGNAL") and w3["rows"][0]["trigger"] == 93.0
+    w4 = D.watchlist(pd.DataFrame({"A": np.full(len(idx), 100.0)}, index=idx))          # data ends Wed 23 Dec (week end)
+    assert w4["mode"] == "next week" and w4["decision_day"] == dt.date(2026, 12, 30) and w4["buy_day"] == dt.date(2027, 1, 4)
+    assert D.week_last_trading_day(dt.date(2026, 12, 28)) == dt.date(2026, 12, 30)     # 31 Dec closed
+    print("watchlist ok:", w3["rows"][0])
     print("ALL TESTS PASSED")
 
 

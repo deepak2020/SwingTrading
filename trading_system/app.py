@@ -1304,6 +1304,17 @@ DIP_PAGE = BACKTEST_PAGE.split("<body>")[0].replace(
   <div class="sub" style="margin-top:6px">Last weekly check {{d.last_signal.date or '—'}}:
     {% if d.last_signal.drops %}{% for t, v in d.last_signal.drops.items() %}{{names.get(t, t)}} {{ "{:+.1f}".format(v * 100) }}%{% if not loop.last %}, {% endif %}{% endfor %}{% else %}no stock fell ≥{{p.threshold_pct}}%{% endif %}</div>
 
+  <h2>Watchlist — {{w.mode}} <span class="sub">decided at the {{w.decision_day}} close, bought at the {{w.buy_day}} open · base = {{w.base_date}} close · prices to {{w.as_of}}</span></h2>
+  <div class="scrollbox" style="max-height:420px"><table>
+    <thead><tr><th>Stock</th><th>Last week close</th><th>Latest</th><th>Week so far</th><th>Trigger (−{{p.threshold_pct}}%)</th><th>Needs to fall</th><th>Status</th></tr></thead><tbody>
+    {% for r in w.rows %}<tr{% if r.status %} style="font-weight:600"{% endif %}><td>{{r.name}}</td><td>{{r.base}}</td><td>{{r.last}}</td>
+      <td class="{{ 'pos' if r.wtd_pct>=0 else 'neg' }}">{{ "{:+.1f}".format(r.wtd_pct) }}%</td><td>{{r.trigger}}</td>
+      <td>{{ "—" if r.to_trigger_pct >= 0 else "{:.1f}%".format(-r.to_trigger_pct) }}</td><td style="text-align:left">{{r.status}}</td></tr>
+    {% endfor %}
+    </tbody></table></div>
+  <div class="sub" style="margin-top:6px">A stock becomes a buy if its close on {{w.decision_day}} is at or below its trigger price
+    (≥{{p.threshold_pct}}% below last week's close). "Needs to fall" = further drop from the latest price to reach the trigger.</div>
+
   <div class="cards">
     <div class="card"><div class="label">Open positions</div><div class="val">{{d.open|length}} / {{p.max_pos}}</div>
       <div class="sub">{{ "{:,.0f}".format(d.capital_in_use) }} SEK invested</div></div>
@@ -1360,11 +1371,13 @@ def _dip_view():
               "fee_pct": round(dip_book.FEE_PCT * 100, 3), "fee_min": dip_book.FEE_MIN}
     year = _dt.date.today().year
     if not ohlc:
-        return dict(d=empty, ytd=empty, ytd_months=[], ytd_year=year, p=params, ok=False, names=strategy.NAMES)
+        w = {"mode": "—", "decision_day": "—", "buy_day": "—", "base_date": "—", "as_of": "—", "rows": []}
+        return dict(d=empty, ytd=empty, ytd_months=[], ytd_year=year, p=params, ok=False, names=strategy.NAMES, w=w)
     close, opn = ohlc["close"], ohlc["open"]
     d = dip_book.simulate(close, opn, start=dip_book.START, names=strategy.NAMES)
     ytd = dip_book.simulate(close, opn, start=f"{year}-01-01", names=strategy.NAMES)
-    return dict(d=d, ytd=ytd, ytd_months=dip_book.monthly(ytd["trades"]), ytd_year=year, p=params, ok=True, names=strategy.NAMES)
+    w = dip_book.watchlist(close, held={o["ticker"] for o in d["open"]}, names=strategy.NAMES)
+    return dict(d=d, ytd=ytd, ytd_months=dip_book.monthly(ytd["trades"]), ytd_year=year, p=params, ok=True, names=strategy.NAMES, w=w)
 
 
 @app.route("/dip")

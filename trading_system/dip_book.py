@@ -192,3 +192,50 @@ def monthly(trades):
     df["m"] = pd.to_datetime(df["sold"]).dt.to_period("M")
     g = df.groupby("m").agg(trades=("pnl", "size"), won=("pnl", lambda x: int((x > 0).sum())), pnl=("pnl", "sum"))
     return [{"month": str(k), "trades": int(r.trades), "won": int(r.won), "pnl": round(float(r.pnl))} for k, r in g.iterrows()]
+
+
+def week_last_trading_day(d):
+    """Last trading day of d's week (holiday-aware)."""
+    last = d
+    x = d
+    while True:
+        x = next_trading_day(x)
+        if _week_key(x) != _week_key(d):
+            return last
+        last = x
+
+
+def watchlist(close, held=(), names=None, threshold=None):
+    """How close each stock is to a weekly dip signal.
+    If the latest data day ends its week, the list is for the NEXT week (base = that close)."""
+    threshold = DIP_THRESHOLD if threshold is None else threshold
+    names = names or {}
+    close = close.sort_index()
+    days = [pd.Timestamp(x).date() for x in close.index]
+    wends = week_end_days(close.index)
+    last = days[-1]
+    if last in wends:                       # week complete -> next week's triggers
+        base_i, latest_i = len(days) - 1, len(days) - 1
+        decision = week_last_trading_day(next_trading_day(last))
+        mode = "next week"
+    else:
+        prev = [i for i, d in enumerate(days[:-1]) if d in wends]
+        base_i, latest_i = prev[-1], len(days) - 1
+        decision = week_last_trading_day(last)
+        mode = "this week"
+    base, latest = close.iloc[base_i], close.iloc[latest_i]
+    rows = []
+    for t in close.columns:
+        b, c = base.get(t), latest.get(t)
+        if pd.isna(b) or pd.isna(c) or b <= 0:
+            continue
+        wtd = c / b - 1
+        trig = b * (1 - threshold)
+        status = ("held" if t in held else "SIGNAL if the week closed now" if wtd <= -threshold
+                  else "close (down ≥3.5%)" if wtd <= -threshold / 2 else "")
+        rows.append({"ticker": t, "name": names.get(t, t), "base": round(float(b), 2), "last": round(float(c), 2),
+                     "wtd_pct": round(float(wtd) * 100, 1), "trigger": round(float(trig), 2),
+                     "to_trigger_pct": round(float(trig / c - 1) * 100, 1), "status": status})
+    rows.sort(key=lambda r: r["wtd_pct"])
+    return {"mode": mode, "base_date": days[base_i], "as_of": last, "decision_day": decision,
+            "buy_day": next_trading_day(decision), "rows": rows}
