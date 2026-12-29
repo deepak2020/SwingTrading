@@ -242,6 +242,15 @@ including today's low 15% vol), and it tests the rule, not skilled discretion.
 Mechanical management (take profit at 50%, exit 21 DTE) was the risk-adjusted
 sweet spot: ~88% of static's profit with materially smaller tails.
 
+## Intraday gap-down fade paper book ([`trading_system/intraday_book.py`](trading_system/intraday_book.py))
+
+Dashboard tab **⚡ Intraday** (`/intraday`). Paper book (no real orders) for the 29 OMXS30 stocks: buy at the open any
+stock opening **≥2% below yesterday's close** (20,000 SEK each, max 5 a day, biggest gaps first), sell at the close.
+Skip stocks that gapped on their **own news** (manual check). Optional filter `INTRADAY_FILTER` = `none` (default),
+`min2` (≥2 stocks gapped) or `mkt_down` (market opens lower). The page shows an opening-gap scanner, today's paper
+positions live until 17:30, all paper trades since `INTRADAY_START`, and a same-year filter comparison. Uses the
+dashboard's cached Yahoo prices (refreshed every 5 minutes, ~15 min delayed). Tests: `python trading_system/test_intraday_book.py`.
+
 ## Weekly dip-reversal paper book ([`trading_system/dip_book.py`](trading_system/dip_book.py))
 
 Dashboard tab **📉 Dip** (`/dip`). A paper book (no real orders) for the 29 OMXS30 stocks:

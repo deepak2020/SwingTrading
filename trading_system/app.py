@@ -426,6 +426,7 @@ PAGE = r"""
     <span class="refresh">
       <a class="btn ghost" href="/nifty">🇮🇳 Nifty</a>
       <a class="btn ghost" href="/dip">📉 Dip</a>
+      <a class="btn ghost" href="/intraday">⚡ Intraday</a>
       <a class="btn ghost" href="/options">🧾 Options</a>
       <a class="btn ghost" href="/backtest">📊 Backtest</a>
       {% if edit %}<a class="btn" href="/">✓ Done</a>
@@ -1384,6 +1385,109 @@ def _dip_view():
 def dip_page():
     get_prices(force=request.args.get("refresh") == "1")
     return render_template_string(DIP_PAGE, **_dip_view())
+
+# ---- Intraday gap-down fade paper book (replay over the cached daily OHLC) ----
+
+INTRADAY_PAGE = BACKTEST_PAGE.split("<body>")[0].replace(
+    "<title>Backtest — S/R + SIP</title>", "<title>Intraday gap-down fade — paper book</title>") + r"""<body><div class="wrap">
+  <header>
+    <h1>Intraday — gap-down fade</h1>
+    <span class="sub">29 OMXS30 stocks · buy at the open if ≥{{p.threshold_pct}}% below yesterday's close · sell at the close · filter: {{p.filter_label}} · data to {{s.date}}</span>
+    <a class="back" href="/">← Dashboard</a>
+  </header>
+  <div class="warn">📝 <strong>Paper trading only.</strong> Yahoo prices (delayed ~15 min). Before buying, <strong>skip any stock that gapped on its own news</strong>
+    (report that morning, profit warning, downgrade) — since 2015 those gaps have not bounced. Buy in the opening auction, sell in the closing auction.
+    {% if not ok %}<br>⚠ Price data unavailable right now — try ↻ on the dashboard.{% endif %}</div>
+
+  <h2>{% if s.market_open %}Today {{s.date}} — market open{% else %}Latest session {{s.date}}{% endif %}</h2>
+  <div class="cards">
+    <div class="card"><div class="label">Stocks gapped ≥{{p.threshold_pct}}%</div><div class="val">{{s.ctx.n_gapped}}</div></div>
+    <div class="card"><div class="label">Market at the open</div><div class="val {{ 'neg' if s.ctx.median_gap < 0 else 'pos' }}">{{ "{:+.2f}".format(s.ctx.median_gap * 100) }}%</div><div class="sub">median opening gap</div></div>
+    <div class="card"><div class="label">Filter</div><div class="val" style="font-size:16px">{{ 'PASS' if (d.live.passes if d.live else s_pass) else 'no trade' }}</div><div class="sub">{{p.filter_label}}</div></div>
+    <div class="card"><div class="label">{% if d.live %}Today's open P&amp;L{% else %}Paper realized{% endif %}</div>
+      {% set v = d.live.pnl if d.live else d.realized %}<div class="val {{ 'pos' if v>=0 else 'neg' }}">{{ "{:+,.0f}".format(v) }}</div>
+      <div class="sub">{% if d.live %}sell at the 17:30 close{% else %}{{d.trades|length}} trades since {{d.start}}{% endif %}</div></div>
+  </div>
+
+  {% if d.live %}
+  <h2>Today's paper positions <span class="sub">bought at the open, live at the latest price</span></h2>
+  <div class="tablescroll"><table>
+    <thead><tr><th>Stock</th><th>Gap</th><th>Bought</th><th>≈ shares</th><th>Latest</th><th>Return</th><th>P&amp;L</th></tr></thead><tbody>
+    {% for x in d.live.positions %}<tr><td>{{x.name}}</td><td class="neg">{{ "{:+.2f}".format(x.gap_pct) }}%</td><td>{{x.buy_px}}</td><td>{{x.shares}}</td><td>{{x.last_px}}</td>
+      <td class="{{ 'pos' if x.ret_pct>=0 else 'neg' }}">{{ "{:+.2f}".format(x.ret_pct) }}%</td><td class="{{ 'pos' if x.pnl>=0 else 'neg' }}">{{ "{:+,.0f}".format(x.pnl) }}</td></tr>
+    {% else %}<tr><td colspan="7" class="sub">No positions today{% if not d.live.passes %} — filter blocked trading{% endif %}.</td></tr>{% endfor %}
+    </tbody></table></div>
+  {% if d.live.skipped %}<div class="sub" style="margin-top:6px">Also gapped (over the {{p.max_trades}}-trade limit): {{ d.live.skipped|join(', ') }}</div>{% endif %}
+  {% endif %}
+
+  <h2>Opening-gap scanner <span class="sub">all 29 stocks, weakest first</span></h2>
+  <div class="scrollbox" style="max-height:380px"><table>
+    <thead><tr><th>Stock</th><th>Yesterday close</th><th>Open</th><th>Gap</th><th>Latest</th><th>Since open</th><th>Signal</th></tr></thead><tbody>
+    {% for r in s.rows %}<tr{% if r.signal %} style="font-weight:650"{% endif %}><td>{{r.name}}</td><td>{{r.prev_close}}</td><td>{{r.open}}</td>
+      <td class="{{ 'pos' if r.gap_pct>=0 else 'neg' }}">{{ "{:+.2f}".format(r.gap_pct) }}%</td><td>{{r.last}}</td>
+      <td class="{{ 'pos' if r.since_open_pct>=0 else 'neg' }}">{{ "{:+.2f}".format(r.since_open_pct) }}%</td><td>{{ 'BUY (check news)' if r.signal else '' }}</td></tr>{% endfor %}
+    </tbody></table></div>
+
+  <h2>Paper trades <span class="sub">since {{d.start}} · {{d.won}} of {{d.trades|length}} won</span></h2>
+  <div class="scrollbox" style="max-height:340px"><table>
+    <thead><tr><th>Date</th><th>Stock</th><th>Gap</th><th>Buy</th><th>Sell</th><th>Return</th><th>P&amp;L</th></tr></thead><tbody>
+    {% for t in d.trades|reverse %}<tr><td>{{t.date}}</td><td>{{t.name}}</td><td>{{ "{:+.2f}".format(t.gap_pct) }}%</td><td>{{t.buy_px}}</td><td>{{t.last_px}}</td>
+      <td class="{{ 'pos' if t.ret_pct>=0 else 'neg' }}">{{ "{:+.2f}".format(t.ret_pct) }}%</td><td class="{{ 'pos' if t.pnl>=0 else 'neg' }}">{{ "{:+,.0f}".format(t.pnl) }}</td></tr>
+    {% else %}<tr><td colspan="7" class="sub">No paper trades yet.</td></tr>{% endfor %}
+    </tbody></table></div>
+
+  <h2>{{year}} replay — filter comparison <span class="sub">same rules from 1 Jan, for reference</span></h2>
+  <div class="tablescroll"><table>
+    <thead><tr><th>Filter</th><th>Days traded</th><th>Trades</th><th>Won</th><th>P&amp;L SEK</th></tr></thead><tbody>
+    {% for f in cmp %}<tr{% if f.active %} style="font-weight:650"{% endif %}><td>{{f.label}}{% if f.active %} (active){% endif %}</td><td>{{f.days}}</td><td>{{f.trades}}</td><td>{{f.won}}</td>
+      <td class="{{ 'pos' if f.pnl>=0 else 'neg' }}">{{ "{:+,.0f}".format(f.pnl) }}</td></tr>{% endfor %}
+    </tbody></table></div>
+
+  <h2>{{year}} replay by month <span class="sub">active filter</span></h2>
+  <div class="tablescroll"><table>
+    <thead><tr><th>Month</th><th>Days</th><th>Trades</th><th>Won</th><th>P&amp;L SEK</th></tr></thead><tbody>
+    {% for m in months %}<tr><td>{{m.month}}</td><td>{{m.days}}</td><td>{{m.trades}}</td><td>{{m.won}}</td><td class="{{ 'pos' if m.pnl>=0 else 'neg' }}">{{ "{:+,.0f}".format(m.pnl) }}</td></tr>
+    {% else %}<tr><td colspan="5" class="sub">—</td></tr>{% endfor %}
+    </tbody></table></div>
+
+  <div class="foot">Routine: ~08:45–09:00 list stocks opening ≥{{p.threshold_pct}}% below yesterday's close → drop those with their own news →
+    buy the rest at the open ({{ "{:,.0f}".format(p.per) }} SEK each, max {{p.max_trades}}, biggest gaps first) → sell all in the closing auction.
+    Costs {{p.fee_pct}}% (min {{p.fee_min}} kr) + 0.05% half-spread per order. Backtest 2009-2026 (5 × 20,000): +79,700 SEK at 0.09% /
+    +137,600 at 1 kr per order; edge strongest on market-wide gap-down days since 2015. Settings: INTRADAY_FILTER (none / min2 / mkt_down),
+    INTRADAY_GAP, INTRADAY_MAX_TRADES, INTRADAY_POSITION_SEK, INTRADAY_START.</div>
+</div>
+</body></html>
+"""
+
+
+def _intraday_view():
+    import datetime as _dt
+    import intraday_book as ib
+    ohlc = _CACHE.get("ohlc")
+    p = {"threshold_pct": round(ib.GAP_THRESHOLD * 100, 1), "max_trades": ib.MAX_TRADES, "per": ib.POSITION_SEK,
+         "fee_pct": round(ib.FEE_PCT * 100, 3), "fee_min": ib.FEE_MIN, "filter_label": ib.FILTER_LABELS.get(ib.FILTER, ib.FILTER)}
+    year = _dt.date.today().year
+    if not ohlc:
+        empty_s = {"date": "—", "market_open": False, "rows": [], "ctx": {"n_gapped": 0, "median_gap": 0.0}}
+        empty_d = {"start": ib.START, "trades": [], "live": None, "realized": 0.0, "won": 0}
+        return dict(s=empty_s, d=empty_d, cmp=[], months=[], year=year, p=p, ok=False, s_pass=False)
+    close, opn = ohlc["close"], ohlc["open"]
+    s = ib.scanner(close, opn, names=strategy.NAMES)
+    d = ib.simulate(close, opn, start=ib.START, names=strategy.NAMES)
+    cmp = []
+    for f in ("none", "min2", "mkt_down"):
+        r = ib.simulate(close, opn, start=f"{year}-01-01", names=strategy.NAMES, filt=f)
+        cmp.append({"label": ib.FILTER_LABELS[f], "active": f == ib.FILTER, "days": r["days_traded"], "trades": len(r["trades"]),
+                    "won": r["won"], "pnl": r["realized"]})
+        if f == ib.FILTER:
+            months = ib.monthly(r["trades"])
+    return dict(s=s, d=d, cmp=cmp, months=months, year=year, p=p, ok=True, s_pass=ib.passes(s["ctx"], ib.FILTER))
+
+
+@app.route("/intraday")
+def intraday_page():
+    get_prices(force=request.args.get("refresh") == "1")
+    return render_template_string(INTRADAY_PAGE, **_intraday_view())
 
 
 @app.route("/nifty")
