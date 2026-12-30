@@ -242,6 +242,14 @@ including today's low 15% vol), and it tests the rule, not skilled discretion.
 Mechanical management (take profit at 50%, exit 21 DTE) was the risk-adjusted
 sweet spot: ~88% of static's profit with materially smaller tails.
 
+## Monthly top-6 momentum paper book ([`trading_system/mom6_book.py`](trading_system/mom6_book.py))
+
+Dashboard tab **🏆 Top 6** (`/mom6`). At each month-end close, rank the 29 OMXS30 stocks by 12-1 month return
+(only those above their 200-day average) and hold the top 6: at the next open, sell holdings that dropped out and
+buy the new entrants with the cash (stayers are kept). 100,000 SEK paper capital from `MOM6_START`, Nordea costs.
+Backtest 2010-2026: about 17% a year, worst drop -38% - no better than an equal-weight basket of the same 29 stocks.
+Tests: `python trading_system/test_mom6_book.py`.
+
 ## Intraday gap-down fade paper book ([`trading_system/intraday_book.py`](trading_system/intraday_book.py))
 
 Dashboard tab **⚡ Intraday** (`/intraday`). Paper book (no real orders) for the 29 OMXS30 stocks: buy at the open any

@@ -427,6 +427,7 @@ PAGE = r"""
       <a class="btn ghost" href="/nifty">🇮🇳 Nifty</a>
       <a class="btn ghost" href="/dip">📉 Dip</a>
       <a class="btn ghost" href="/intraday">⚡ Intraday</a>
+      <a class="btn ghost" href="/mom6">🏆 Top 6</a>
       <a class="btn ghost" href="/options">🧾 Options</a>
       <a class="btn ghost" href="/backtest">📊 Backtest</a>
       {% if edit %}<a class="btn" href="/">✓ Done</a>
@@ -1488,6 +1489,82 @@ def _intraday_view():
 def intraday_page():
     get_prices(force=request.args.get("refresh") == "1")
     return render_template_string(INTRADAY_PAGE, **_intraday_view())
+
+# ---- Monthly top-6 momentum paper book ----
+
+MOM6_PAGE = BACKTEST_PAGE.split("<body>")[0].replace(
+    "<title>Backtest — S/R + SIP</title>", "<title>Top-6 momentum — paper book</title>") + r"""<body><div class="wrap">
+  <header>
+    <h1>Top-6 momentum — monthly</h1>
+    <span class="sub">29 OMXS30 stocks · 12-1 month return, above 200-day avg · rebalance at month-end close, trade next open · data to {{d.as_of}}</span>
+    <a class="back" href="/">← Dashboard</a>
+  </header>
+  <div class="warn">📝 <strong>Paper trading only.</strong> Started {{d.start}} with {{ "{:,.0f}".format(d.capital) }} SEK. Stocks that drop out of the top 6 are sold
+    and new entrants bought with the cash; stocks that stay are kept. Backtest 2010–2026: ~17%/yr, worst drop −38% — no better than holding all 29 equally.
+    {% if not ok %}<br>⚠ Price data unavailable right now — try ↻ on the dashboard.{% endif %}</div>
+
+  <div class="cards">
+    <div class="card"><div class="label">Portfolio value</div><div class="val">{{ "{:,.0f}".format(d.total) }}</div><div class="sub">cash {{ "{:,.0f}".format(d.cash) }}</div></div>
+    <div class="card"><div class="label">Return since start</div><div class="val {{ 'pos' if d.ret_pct>=0 else 'neg' }}">{{ "{:+.2f}".format(d.ret_pct) }}%</div></div>
+    <div class="card"><div class="label">Holdings</div><div class="val">{{d.positions|length}} / {{d.top_n}}</div></div>
+    <div class="card"><div class="label">Next rebalance</div><div class="val" style="font-size:16px">{{d.next_rebalance}}</div><div class="sub">month-end close</div></div>
+  </div>
+
+  {% if d.target_next %}
+  <h2>Orders for the next open · {{d.orders_for}}</h2>
+  <div class="tablescroll"><table>
+    <thead><tr><th>Action</th><th>Stock</th><th>Why</th></tr></thead><tbody>
+    {% for o in d.orders %}<tr><td><span class="pill {{ 'sell' if o.action=='SELL' else 'buy' }}">{{o.action}}</span></td><td>{{o.name}}</td><td style="text-align:left">{{o.why}}</td></tr>
+    {% else %}<tr><td colspan="3" class="sub">No changes — all holdings are still in the top 6.</td></tr>{% endfor %}
+    </tbody></table></div>
+  <div class="sub" style="margin-top:6px">New top 6: {{ d.target_next|join(', ') }}</div>
+  {% endif %}
+
+  <h2>Holdings</h2>
+  <div class="tablescroll"><table>
+    <thead><tr><th>Stock</th><th>Bought</th><th>Buy price</th><th>Shares</th><th>Last</th><th>Value</th><th>Return</th><th>P&amp;L</th></tr></thead><tbody>
+    {% for p in d.positions %}<tr><td>{{p.name}}</td><td>{{p.bought}}</td><td>{{p.buy_px}}</td><td>{{p.shares}}</td><td>{{p.last}}</td><td>{{ "{:,.0f}".format(p.value) }}</td>
+      <td class="{{ 'pos' if p.ret_pct>=0 else 'neg' }}">{{ "{:+.1f}".format(p.ret_pct) }}%</td><td class="{{ 'pos' if p.pnl>=0 else 'neg' }}">{{ "{:+,.0f}".format(p.pnl) }}</td></tr>
+    {% else %}<tr><td colspan="8" class="sub">No holdings yet — the first buys happen at the open after the first month-end.</td></tr>{% endfor %}
+    </tbody></table></div>
+
+  <h2>Current ranking {% if d.live %}<span class="sub">(market open — provisional)</span>{% endif %}</h2>
+  <div class="scrollbox" style="max-height:360px"><table>
+    <thead><tr><th>Rank</th><th>Stock</th><th>12-1 month return</th><th>Held</th></tr></thead><tbody>
+    {% for r in d.ranking %}<tr{% if r.rank <= d.top_n %} style="font-weight:650"{% endif %}><td>{{r.rank}}</td><td>{{r.name}}</td>
+      <td class="{{ 'pos' if r.mom_pct>=0 else 'neg' }}">{{ "{:+.1f}".format(r.mom_pct) }}%</td><td>{{ '✓' if r.held else '' }}</td></tr>
+    {% else %}<tr><td colspan="4" class="sub">—</td></tr>{% endfor %}
+    </tbody></table></div>
+  <div class="sub" style="margin-top:6px">Only stocks above their 200-day average are ranked.</div>
+
+  <h2>Trades</h2>
+  <div class="scrollbox" style="max-height:300px"><table>
+    <thead><tr><th>Date</th><th>Action</th><th>Stock</th><th>Price</th><th>Shares</th><th>Value</th><th>P&amp;L</th></tr></thead><tbody>
+    {% for t in d.trades|reverse %}<tr><td>{{t.date}}</td><td><span class="pill {{ 'sell' if t.action=='SELL' else 'buy' }}">{{t.action}}</span></td><td>{{t.name}}</td>
+      <td>{{t.price}}</td><td>{{t.shares}}</td><td>{{ "{:,.0f}".format(t.value) }}</td><td>{{ "{:+,.0f}".format(t.pnl) if t.pnl is not none else '' }}</td></tr>
+    {% else %}<tr><td colspan="7" class="sub">No trades yet.</td></tr>{% endfor %}
+    </tbody></table></div>
+  <div class="foot">Costs per order: 0.09% (min 1 kr) + 0.05% half-spread. Settings: MOM6_START, MOM6_CAPITAL, MOM6_TOP_N.</div>
+</div>
+</body></html>
+"""
+
+
+def _mom6_view():
+    import mom6_book
+    ohlc = _CACHE.get("ohlc")
+    if not ohlc:
+        empty = {"start": mom6_book.START, "as_of": "—", "capital": mom6_book.CAPITAL, "cash": mom6_book.CAPITAL, "total": mom6_book.CAPITAL,
+                 "ret_pct": 0.0, "positions": [], "trades": [], "orders": [], "orders_for": None, "target_next": None, "ranking": [],
+                 "next_rebalance": "—", "live": False, "top_n": mom6_book.TOP_N}
+        return dict(d=empty, ok=False)
+    return dict(d=mom6_book.simulate(ohlc["close"], ohlc["open"], names=strategy.NAMES), ok=True)
+
+
+@app.route("/mom6")
+def mom6_page():
+    get_prices(force=request.args.get("refresh") == "1")
+    return render_template_string(MOM6_PAGE, **_mom6_view())
 
 
 @app.route("/nifty")
