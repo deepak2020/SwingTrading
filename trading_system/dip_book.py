@@ -22,7 +22,10 @@ import datetime as dt
 import os
 
 import pandas as pd
+from zoneinfo import ZoneInfo
 
+TZ = ZoneInfo("Europe/Stockholm")
+CLOSE_TIME = dt.time(17, 30)
 DIP_THRESHOLD = float(os.environ.get("DIP_THRESHOLD", 0.07))
 STOP_LOSS = float(os.environ.get("DIP_STOP_LOSS", 0.07))
 MAX_HOLD_DAYS = int(os.environ.get("DIP_MAX_HOLD_DAYS", 10))
@@ -75,16 +78,23 @@ def _week_key(d):
     return (iso[0], iso[1])
 
 
-def week_end_days(index):
+def session_open(d, now=None):
+    """True while `d` is today in Stockholm and the 17:30 close has not happened yet (its bar is live)."""
+    now = now or dt.datetime.now(TZ)
+    return d == now.date() and now.time() < CLOSE_TIME
+
+
+def week_end_days(index, now=None):
     """Trading days in `index` that are the last trading day of their week. The final day of the data
-    counts only if no later trading day can fall in the same week (holiday-aware)."""
+    counts only if no later trading day can fall in the same week (holiday-aware) and its session has
+    closed: before 17:30 on that day the price is live, not the week's close."""
     days = [pd.Timestamp(x).date() for x in index]
     out = set()
     for i, d in enumerate(days):
         if i + 1 < len(days):
             if _week_key(days[i + 1]) != _week_key(d):
                 out.add(d)
-        elif _week_key(next_trading_day(d)) != _week_key(d):
+        elif _week_key(next_trading_day(d)) != _week_key(d) and not session_open(d, now):
             out.add(d)
     return out
 
@@ -95,7 +105,7 @@ def fee(value):
 
 
 def simulate(close, open_, start=START, names=None, threshold=None, stop=None, max_pos=None, per=None,
-             max_hold=None):
+             max_hold=None, now=None):
     """Replay the rules over daily close/open DataFrames (columns = tickers) from `start`.
     Returns a dict: trades, open positions (marked at the last close), orders for the next open, summary."""
     threshold = DIP_THRESHOLD if threshold is None else threshold
@@ -108,7 +118,7 @@ def simulate(close, open_, start=START, names=None, threshold=None, stop=None, m
     sma = close.rolling(SMA_DAYS).mean()
     idx = list(close.index)
     days = [pd.Timestamp(x).date() for x in idx]
-    wends = week_end_days(idx)
+    wends = week_end_days(idx, now)
     start_d = pd.Timestamp(start).date()
     prev_wend_close = None
     pos, trades, pend_buy, pend_sell = {}, [], [], {}
@@ -205,14 +215,14 @@ def week_last_trading_day(d):
         last = x
 
 
-def watchlist(close, held=(), names=None, threshold=None):
+def watchlist(close, held=(), names=None, threshold=None, now=None):
     """How close each stock is to a weekly dip signal.
     If the latest data day ends its week, the list is for the NEXT week (base = that close)."""
     threshold = DIP_THRESHOLD if threshold is None else threshold
     names = names or {}
     close = close.sort_index()
     days = [pd.Timestamp(x).date() for x in close.index]
-    wends = week_end_days(close.index)
+    wends = week_end_days(close.index, now)
     last = days[-1]
     if last in wends:                       # week complete -> next week's triggers
         base_i, latest_i = len(days) - 1, len(days) - 1
@@ -237,5 +247,5 @@ def watchlist(close, held=(), names=None, threshold=None):
                      "wtd_pct": round(float(wtd) * 100, 1), "trigger": round(float(trig), 2),
                      "to_trigger_pct": round(float(trig / c - 1) * 100, 1), "status": status})
     rows.sort(key=lambda r: r["wtd_pct"])
-    return {"mode": mode, "base_date": days[base_i], "as_of": last, "decision_day": decision,
+    return {"mode": mode, "live": session_open(last, now), "base_date": days[base_i], "as_of": last, "decision_day": decision,
             "buy_day": next_trading_day(decision), "rows": rows}

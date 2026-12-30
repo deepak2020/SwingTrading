@@ -89,6 +89,14 @@ def run():
     w4 = D.watchlist(pd.DataFrame({"A": np.full(len(idx), 100.0)}, index=idx))          # data ends Wed 23 Dec (week end)
     assert w4["mode"] == "next week" and w4["decision_day"] == dt.date(2026, 12, 30) and w4["buy_day"] == dt.date(2027, 1, 4)
     assert D.week_last_trading_day(dt.date(2026, 12, 28)) == dt.date(2026, 12, 30)     # 31 Dec closed
+    # last trading day of the week, mid-session: still "this week", base = previous week's close
+    idx5 = trading_days(dt.date(2026, 11, 2), dt.date(2026, 12, 30))
+    c5 = pd.DataFrame({"A": np.r_[np.full(len(idx5) - 1, 100.0), 95.0]}, index=idx5)
+    mid = dt.datetime(2026, 12, 30, 12, 0, tzinfo=D.TZ); late = dt.datetime(2026, 12, 30, 18, 0, tzinfo=D.TZ)
+    w5 = D.watchlist(c5, now=mid)
+    assert w5["mode"] == "this week" and w5["base_date"] == dt.date(2026, 12, 23) and w5["rows"][0]["wtd_pct"] == -5.0 and w5["live"], w5
+    assert D.watchlist(c5, now=late)["mode"] == "next week"
+    assert dt.date(2026, 12, 30) not in D.week_end_days(idx5, now=mid) and dt.date(2026, 12, 30) in D.week_end_days(idx5, now=late)
     print("watchlist ok:", w3["rows"][0])
     print("ALL TESTS PASSED")
 

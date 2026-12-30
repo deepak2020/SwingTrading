@@ -1305,7 +1305,7 @@ DIP_PAGE = BACKTEST_PAGE.split("<body>")[0].replace(
   <div class="sub" style="margin-top:6px">Last weekly check {{d.last_signal.date or '—'}}:
     {% if d.last_signal.drops %}{% for t, v in d.last_signal.drops.items() %}{{names.get(t, t)}} {{ "{:+.1f}".format(v * 100) }}%{% if not loop.last %}, {% endif %}{% endfor %}{% else %}no stock fell ≥{{p.threshold_pct}}%{% endif %}</div>
 
-  <h2>Watchlist — {{w.mode}} <span class="sub">decided at the {{w.decision_day}} close, bought at the {{w.buy_day}} open · base = {{w.base_date}} close · prices to {{w.as_of}}</span></h2>
+  <h2>Watchlist — {{w.mode}}{% if w.live %} (market open — live prices){% endif %} <span class="sub">decided at the {{w.decision_day}} close, bought at the {{w.buy_day}} open · base = {{w.base_date}} close · prices to {{w.as_of}}</span></h2>
   <div class="scrollbox" style="max-height:420px"><table>
     <thead><tr><th>Stock</th><th>Last week close</th><th>Latest</th><th>Week so far</th><th>Trigger (−{{p.threshold_pct}}%)</th><th>Needs to fall</th><th>Status</th></tr></thead><tbody>
     {% for r in w.rows %}<tr{% if r.status %} style="font-weight:600"{% endif %}><td>{{r.name}}</td><td>{{r.base}}</td><td>{{r.last}}</td>
